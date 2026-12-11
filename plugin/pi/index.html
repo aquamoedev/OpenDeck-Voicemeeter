@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voicemeeter 动作设置</title><link rel="stylesheet" href="inspector.css">
+  <script defer src="inspector.js"></script>
+</head>
+<body>
+  <header><span class="brand">VOICEMEETER</span><h1 id="title">动作设置</h1></header>
+  <p id="connection" role="status">等待 Stream Deck / OpenDeck 连接…</p>
+  <fieldset id="panel" disabled>
+    <legend>动作配置</legend>
+    <div class="row"><label for="edition">混音器版本</label><div class="pair"><select id="edition"><option value="basic">Voicemeeter 标准版</option><option value="banana">Voicemeeter Banana</option><option value="potato">Voicemeeter Potato</option></select><button id="detect" type="button">检测</button></div></div>
+    <p id="status" class="hint" role="status">未检测时可手动选择版本。</p>
+    <div class="row"><label for="channel">目标通道</label><select id="channel"></select></div>
+    <p id="channelNote" class="hint"></p>
+    <div id="review" hidden><p id="reviewNote"></p><button id="confirmChannel" type="button">确认使用此版本与通道</button></div>
+    <section id="gain" hidden>
+      <h2>增益</h2>
+      <div class="row"><label for="mode">按键方式</label><select id="mode"><option value="step">步进调节</option><option value="set">设为固定值</option></select></div>
+      <div class="row"><label for="gainUnit">调节单位</label><select id="gainUnit"><option value="percent">百分比</option><option value="db">分贝 (dB)</option></select></div>
+      <div class="row"><label id="gainLabel" for="gainValue">按键步进</label><div class="unit"><input id="gainValue" type="number" step="any" required aria-describedby="gainHint"><span id="gainSuffix"></span></div></div>
+      <p id="gainHint" class="hint"></p>
+      <div class="row"><label for="dialStep">旋钮每格</label><div class="unit"><input id="dialStep" type="number" min="0.1" step="any" required aria-describedby="dialHint"><span id="dialSuffix"></span></div></div>
+      <p id="dialHint" class="hint"></p><p class="hint">按下旋钮可切换所选通道的静音状态。通道静音时显示带叉的喇叭图标，仍可旋转调节音量。</p>
+      <p id="dialStats" class="hint" role="status">旋钮统计：等待检测。</p>
+      <div id="binding" class="binding" hidden>
+        <label><input id="bindSystemVolume" type="checkbox" aria-describedby="bindingHint">绑定系统音量</label>
+        <p id="bindingHint" class="hint">仅在此动作可见时生效。首次勾选或动作重新显示时，总线会立即采用 Windows 默认播放设备的当前音量。绑定期间，调节同一总线的音量按键和旋钮会改动 Windows 主音量；不会改变静音状态或音频路由。</p>
+        <p class="hint">如果 Windows 主音量和总线推子串联在同一播放路径，两者都会衰减音量；此时建议不绑定。更换总线输出设备或 Windows 默认播放设备后，联动会自动恢复，并用当前 Windows 主音量同步总线。</p>
+      </div>
+    </section>
+    <section id="mute" hidden><h2>静音</h2><p>每按一次，在所选通道的「静音」与「恢复声音」之间切换。</p></section>
+    <section id="device" hidden>
+      <h2>设备切换顺序</h2><p>一个设备时直接切换；多个设备时，每按一次按列表顺序循环。</p>
+      <ol id="queue" aria-label="已配置的设备"></ol>
+      <div class="row"><label for="available">本机设备</label><div class="pair"><select id="available"></select><button id="refresh" type="button">刷新</button></div></div>
+      <p id="deviceStatus" class="hint" role="status"></p>
+      <button id="add" type="button">添加选中设备</button>
+      <details><summary>手动添加设备</summary>
+        <p>无法枚举时，输入 Voicemeeter 中显示的完整设备名（不含驱动前缀）。</p>
+        <div class="row"><label for="driver">驱动</label><select id="driver"></select></div>
+        <div class="row"><label for="name">设备名称</label><input id="name" type="text" placeholder="例如：扬声器 (USB Audio)" autocomplete="off"></div>
+        <button id="manual" type="button">添加到列表</button>
+      </details>
+    </section>
+  </fieldset>
+  <p id="notice" role="status" aria-live="polite"></p>
+</body>
+</html>

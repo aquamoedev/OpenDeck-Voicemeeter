@@ -1,0 +1,24 @@
+:root { color-scheme: dark; font: 13px/1.5 system-ui, 'Microsoft YaHei', sans-serif; color: #f0f3f5; background: #25272a; --accent: #76dbbd; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 10px 12px; max-width: 640px; overflow-wrap: anywhere; }
+header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #474b50; padding-bottom: 6px; }
+.brand { color: var(--accent); font-size: 10px; font-weight: 750; letter-spacing: .12em; }
+h1,h2 { margin: 0; font-size: 15px; } h2 { font-size: 13px; margin-bottom: 5px; }
+p { margin: 4px 0 8px; } .hint,#connection { color: #bac3c8; font-size: 12px; } #notice { color: #f7d197; }
+fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+legend { position: absolute; width: 1px; height: 1px; clip-path: inset(100%); overflow: hidden; }
+.row { display: grid; grid-template-columns: minmax(60px, 21%) minmax(0, 1fr); align-items: center; gap: 7px; margin: 7px 0 3px; }
+.pair,.unit { display: flex; align-items: center; gap: 6px; min-width: 0; } .unit input { max-width: 8rem; }
+select,input,button { font: inherit; color: inherit; background: #34383c; border: 1px solid #596066; border-radius: 4px; padding: 3px 6px; min-height: 28px; }
+select,input { width: 100%; min-width: 0; } button { cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { background: #495459; } :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:disabled { cursor: default; opacity: .7; } fieldset:disabled { opacity: 1; }
+.binding { border-top: 1px solid #474b50; margin-top: 9px; padding-top: 7px; }
+.binding label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.binding input { width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--accent); }
+section { border-top: 1px solid #474b50; margin-top: 10px; padding-top: 8px; }
+ol { padding: 0; margin: 6px 0 10px; list-style: none; } li { display: flex; align-items: center; gap: 4px; padding: 5px 0; border-bottom: 1px solid #42484d; } li span { flex: 1; min-width: 0; }
+li button { padding: 2px 6px; min-height: 24px; } li.empty { color: #bdc5ca; font-style: italic; }
+summary { cursor: pointer; padding: 6px 0; } details { margin-top: 8px; } details button { margin-top: 5px; }
+[hidden] { display: none !important; }
+@media (max-width: 275px) { .row { grid-template-columns: 1fr; gap: 1px; } body { padding: 6px; } }

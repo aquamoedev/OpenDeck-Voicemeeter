@@ -1,0 +1,17 @@
+# Build outputs and plugin packages
+/dist/
+[Bb]in/
+[Oo]bj/
+*.streamDeckPlugin
+
+# Local IDE and Windows files
+.vs/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+
+# Local environment files
+.env
+.env.*
+!.env.example

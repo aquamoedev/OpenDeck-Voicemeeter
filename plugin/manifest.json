@@ -1,0 +1,41 @@
+{
+  "UUID": "com.local.voicemeeter",
+  "Name": "Voicemeeter 本机控制",
+  "Author": "Local Audio Tools",
+  "Description": "用按键和旋钮控制本机 Voicemeeter 的增益、静音与硬件设备。",
+  "Version": "1.2.3",
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "5.0" },
+  "OS": [{ "Platform": "windows", "MinimumVersion": "10" }],
+  "Icon": "icons/plugin",
+  "Category": "Voicemeeter",
+  "CategoryIcon": "icons/category",
+  "CodePath": "VoicemeeterDeck.exe",
+  "CodePathWin": "VoicemeeterDeck.exe",
+  "CodePaths": { "x86_64-pc-windows-msvc": "VoicemeeterDeck.exe" },
+  "PropertyInspectorPath": "pi/index.html",
+  "Actions": [
+    {
+      "UUID": "com.local.voicemeeter.gain", "Name": "通道音量", "Icon": "icons/gain-list",
+      "Tooltip": "以百分比或 dB 调节通道音量，按下旋钮切换通道静音。",
+      "Encoder": { "layout": "$A1", "TriggerDescription": { "Rotate": "调节通道音量", "Push": "切换通道静音" } },
+      "Controllers": ["Keypad", "Encoder"], "SupportedInMultiActions": false, "DisableAutomaticStates": true,
+      "States": [
+        { "Image": "icons/gain", "TitleAlignment": "bottom", "FontSize": "10" },
+        { "Image": "icons/mute", "TitleAlignment": "bottom", "FontSize": "10" }
+      ]
+    },
+    {
+      "UUID": "com.local.voicemeeter.mute", "Name": "静音切换", "Icon": "icons/mute-list",
+      "Tooltip": "读取当前通道的实际静音状态，然后切换。",
+      "Controllers": ["Keypad"], "SupportedInMultiActions": false,
+      "States": [{ "Image": "icons/mute", "TitleAlignment": "bottom", "FontSize": "10" }]
+    },
+    {
+      "UUID": "com.local.voicemeeter.device", "Name": "切换硬件设备", "Icon": "icons/device-list",
+      "Tooltip": "绑定指定音频设备，或在配置好的设备列表中循环切换。",
+      "Controllers": ["Keypad"], "SupportedInMultiActions": false,
+      "States": [{ "Image": "icons/device", "TitleAlignment": "bottom", "FontSize": "10" }]
+    }
+  ]
+}
