@@ -39,7 +39,9 @@ try {
     $gain = $manifest.Actions | Where-Object UUID -eq 'com.local.voicemeeter.gain'
     if ($gain.Controllers -notcontains 'Encoder' -or $gain.Controllers -notcontains 'Keypad' -or !$gain.Encoder.layout) { throw 'Packaged gain action must support both buttons and dials.' }
     if (!$gain.DisableAutomaticStates -or $gain.States.Count -ne 2 -or $gain.States[0].Image -ne 'icons/gain' -or $gain.States[1].Image -ne 'icons/mute') { throw 'Packaged gain action must expose normal and muted states.' }
-    $required = @('manifest.json',$manifest.CodePath,$manifest.PropertyInspectorPath,($manifest.Icon+'.png'),($manifest.CategoryIcon+'.png'))
+    $mute = $manifest.Actions | Where-Object UUID -eq 'com.local.voicemeeter.mute'
+    if (!$mute.DisableAutomaticStates -or $mute.States.Count -ne 2 -or $mute.States[0].Image -ne 'icons/unmute' -or $mute.States[1].Image -ne 'icons/mute') { throw 'Packaged mute action must expose normal and muted states.' }
+    $required = @('manifest.json',$manifest.CodePath,$manifest.PropertyInspectorPath,($manifest.Icon+'.png'),($manifest.CategoryIcon+'.png'),'icons/unmute@2x.png')
     foreach($a in $manifest.Actions){$required += $a.Icon+'.png';foreach($st in $a.States){$required += $st.Image+'.png'}}
     foreach ($path in $required){if(!$zip.GetEntry($prefix+$path)){throw "Missing package entry: $path"}}
     Write-Output ("Verified {0} entries in {1}" -f $zip.Entries.Count,$archive)

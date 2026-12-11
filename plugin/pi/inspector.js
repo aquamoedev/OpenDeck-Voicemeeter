@@ -98,7 +98,8 @@
     text('gainLabel', fixed ? '按键固定值' : '按键步进');
     text('gainSuffix', suffix); text('dialSuffix', spec.stepSuffix);
     const rangeHint = fixed ? `每次按键设为指定值，范围 ${min} 至 ${max} ${suffix}。` : `每次按键在当前值上增减，范围 ${min} 至 +${max} ${suffix}。`;
-    text('gainHint', rangeHint + (unit === 'percent' ? ' 0% = −60 dB，50% ≈ −6 dB，100% = 0 dB；如需正增益请切换为 dB。' : ''));
+    text('gainHint', rangeHint + (unit === 'percent' ? ' 0% = −60 dB，50% = −24 dB，100% = +12 dB。' : '')
+      + ' 调到下限自动静音，调高音量自动解除静音。');
     text('dialHint', `右转增大，左转减小；每格 0.1 至 ${spec.dialMax} ${spec.stepSuffix}，默认 1 ${spec.stepSuffix}。`);
     const canBind = isBus(channel()) && !$('channel').selectedOptions[0]?.disabled;
     $('binding').hidden = !canBind;

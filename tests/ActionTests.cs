@@ -31,15 +31,77 @@ namespace OpenDeckVoicemeeter {
         static void Key(string act,string settings){Event("keyDown",act,"test","{\"settings\":"+settings+"}");}
         static int Alerts(){return sent.Count(x=>Fields.Text(x,"event")=="showAlert");}
         static void PercentTests(){
-            Check(VolumeScale.ToDb(-1)==-60 && VolumeScale.ToDb(101)==0 && VolumeScale.ToPercent(-72)==0 && VolumeScale.ToPercent(12)==100,"percentage conversion saturates at floor/unity");
-            Check(Math.Abs(VolumeScale.ToDb(50)+6.01f)<0.02f && Near(VolumeScale.ToPercent(VolumeScale.ToDb(50)),50),"50% near -6.01 dB and invertible");
+            Check(VolumeScale.ToDb(-1)==-60 && VolumeScale.ToDb(101)==12 && VolumeScale.ToPercent(-72)==0 && VolumeScale.ToPercent(12)==100,"percentage spans -60 to +12 dB");
+            Check(VolumeScale.ToDb(50)==-24 && Near(VolumeScale.ToPercent(0),100f*60f/72f),"50% is -24 dB and unity is about 83.3%");
             Check(VolumeScale.ToDb(0.1f)>-60 && Near(VolumeScale.ToPercent(VolumeScale.ToDb(0.1f)),0.1f),"fine percent step can leave silence");
             var mix=new Mock{individual=true};var engine=new Actions(mix,o=>{});var settings=new {channel="strip:1",dialStepPercent=0.1};
             mix.channels["I1"]=-60;engine.Handle(RotateMsg("fine",1,settings));Check(Near(VolumeScale.ToPercent(mix.gain),0.1f),"unbound default encoder 0.1 percent step from zero");
-            engine.Handle(RotateMsg("fine",-2,settings));Check(mix.gain==-60,"fine negative rotation floors at zero percent");
-            engine.Handle(RotateMsg("fine",32767,settings));Check(mix.gain==0,"percent encoder tops out at unity, never +12 dB");
+            engine.Handle(RotateMsg("fine",-1,settings));Check(mix.gain==-60&&mix.muted,"one fine step down from 0.1% reaches zero and mutes");
+            engine.Handle(RotateMsg("fine",32767,settings));Check(mix.gain==12&&!mix.muted,"turning up from zero unmutes and stops at +12 dB");
             engine.Handle(Msg("keyDown","gain","pctkey",new {settings=new {channel="bus:0",gainMode="set",gainPercent=50}}));Check(Near(mix.gain,VolumeScale.ToDb(50)),"new absolute key uses percentage");
             engine.Handle(Msg("keyDown","gain","pctkey",new {settings=new {channel="bus:0",gainMode="step",gainPercent=-0.1}}));Check(Near(VolumeScale.ToPercent(mix.gain),49.9f),"percentage key applies a fractional relative step");
+        }
+        static void VolumeMuteTests() {
+            var mix = new Mock { staleMute = true };
+            var messages = new List<Map>();
+            var engine = new Actions(mix, o => messages.Add((Map)json.DeserializeObject(json.Serialize(o))), clock: () => 0);
+            var low = new { channel = "strip:1", gainMode = "set", gainPercent = 0 };
+            var raised = new { channel = "strip:1", dialStepPercent = 0.1 };
+            engine.Handle(Msg("keyDown", "gain", "button", new { settings = low }));
+            Check(mix.gain == -60 && mix.muted && messages.Any(m => Fields.Text(m, "event") == "setState"
+                && (int)Fields.Obj(m, "payload")["state"] == 1), "fixed 0% sets the floor and the mute state immediately");
+            engine.Handle(RotateMsg("dial", 1, raised));
+            Check(mix.writes == 4 && !mix.muted && Near(mix.gain, -59.928f)
+                && Fields.Text(Fields.Obj(messages.Last(), "payload"), "value") == "0.1%", "first upward tick clears pending mute before mixer readback");
+
+            mix = new Mock { gain = -20, muted = true };
+            engine = new Actions(mix, o => {});
+            var db = new { channel = "strip:1", gainUnit = "db", dialStepDb = 1 };
+            engine.Handle(RotateMsg("dial", -1, db));
+            Check(mix.gain == -21 && mix.muted && mix.writes == 1, "lowering a manually muted channel above the floor keeps mute");
+            engine.Handle(RotateMsg("dial", 1, db));
+            Check(mix.gain == -20 && !mix.muted, "raising dB gain clears channel mute");
+            engine.Handle(RotateMsg("dial", -40, db));
+            Check(mix.gain == -60 && mix.muted, "direct dB adjustment to the floor also mutes");
+        }
+        static void BoundVolumeMuteTests() {
+            var mix = new Mock();
+            var win = new MockWindows { value = 0.005f };
+            var engine = new Actions(mix, o => {}, win);
+            var settings = new { channel = "bus:0", bindSystemVolume = true, dialStepPercent = 0.1 };
+            engine.Handle(Msg("willAppear", "gain", "dial", new { controller = "Encoder", settings }));
+            engine.Tick();
+            engine.Handle(RotateMsg("dial", -1, settings));
+            engine.Tick();
+            Check(win.value == 0 && mix.gain == -60 && mix.muted && mix.last == "B0", "bound dial reaches exact floor and mutes the selected bus");
+            engine.Handle(RotateMsg("dial", 1, settings));
+            engine.Tick();
+            Check(Near(win.value, 0.1f) && Near(mix.gain, -59.928f) && !mix.muted, "first Windows volume step from zero unmutes the bus");
+            engine.Handle(RotateMsg("dial", 1000, settings));
+            engine.Tick();
+            Check(win.value == 100 && mix.gain == 12 && !mix.muted, "Windows volume at 100% synchronizes to +12 dB");
+        }
+        static void TaskbarMuteTests() {
+            var mix = new Mock { muted = true };
+            var win = new MockWindows { value = 40 };
+            var engine = new Actions(mix, o => {}, win);
+            var settings = new { channel = "bus:1", bindSystemVolume = true };
+            engine.Handle(Msg("willAppear", "gain", "dial", new { controller = "Encoder", settings }));
+            engine.Tick();
+            win.value = 25; engine.Tick();
+            Check(mix.muted, "lowering taskbar volume above zero preserves manual mute");
+            win.value = 26; engine.Tick();
+            Check(!mix.muted, "raising taskbar volume clears manual mute");
+            win.value = 0; engine.Tick();
+            Check(mix.muted && mix.last == "B1" && mix.gain == -60, "taskbar zero mutes the bound bus");
+            int writes = mix.writes; engine.Tick();
+            Check(mix.writes == writes, "unchanged taskbar zero does not repeat mute writes");
+            win.value = 0.005f; engine.Tick();
+            Check(!mix.muted && mix.gain > -60 && win.writes == 0, "first positive taskbar step restores audio without writing Windows");
+            engine.Handle(RotateMsg("dial", 1, settings));
+            engine.Handle(Msg("dialDown", "gain", "dial", new { controller = "Encoder", settings }));
+            engine.Tick();
+            Check(mix.muted, "polling a dial write preserves a subsequent manual mute");
         }
         static void FeedbackTests(bool bound){
             long time=1;var mix=new Mock{stale=true,staleGain=VolumeScale.ToDb(40)};var win=new MockWindows{value=40};var values=new List<string>();
@@ -189,7 +251,7 @@ namespace OpenDeckVoicemeeter {
             var states = output.Where(x => Fields.Text(x, "event") == "setState").ToArray();
             Check(states.Length == 2 && states.All(x => (int)Fields.Obj(x,"payload")["state"] == 1), "external mute selects state 1 on button and dial");
             var image = Fields.Obj(output.Single(x => Fields.Text(x, "event") == "setImage"), "payload");
-            Check((int)image["state"] == 0 && Fields.Text(image, "image") == "icons/mute.png", "saved one-state keypad receives mute icon on state 0");
+            Check((int)image["state"] == 0 && Fields.Text(image, "image") == "icons/mute", "saved one-state keypad receives mute icon on state 0");
             var feedback = Fields.Obj(output.Single(x => Fields.Text(x, "event") == "setFeedback"), "payload");
             Check(Fields.Text(feedback, "icon") == "icons/mute.png" && Fields.Text(feedback, "value").EndsWith("%"), "encoder pixmap and numeric feedback coexist");
             output.Clear();
@@ -202,6 +264,37 @@ namespace OpenDeckVoicemeeter {
             feedback = Fields.Obj(output.Single(x => Fields.Text(x, "event") == "setFeedback"), "payload");
             Check(states.Length == 2 && states.All(x => (int)Fields.Obj(x,"payload")["state"] == 0) && image["image"] == null
                 && Fields.Text(feedback, "icon") == "icons/gain.png", "external unmute restores both normal states and images");
+        }
+        static void MuteButtonStateTests() {
+            long time = 0;
+            var mix = new Mock { muted = true };
+            var output = new List<Map>();
+            var engine = new Actions(mix, o => output.Add((Map)json.DeserializeObject(json.Serialize(o))), clock: () => time);
+            var button = new { controller = "Keypad", settings = new { channel = "strip:1" } };
+            Action<int, string, string> checkDisplay = (state, image, message) => {
+                var statePayload = Fields.Obj(output.Single(x => Fields.Text(x, "event") == "setState"), "payload");
+                var imagePayload = Fields.Obj(output.Single(x => Fields.Text(x, "event") == "setImage"), "payload");
+                Check((int)statePayload["state"] == state && (int)imagePayload["state"] == 0
+                    && Fields.Text(imagePayload, "image") == image, message);
+                output.Clear();
+            };
+
+            engine.Handle(Msg("willAppear", "mute", "mute-button", button));
+            engine.Tick();
+            checkDisplay(1, "icons/mute", "mute button starts with the icon matching the mixer");
+            engine.Handle(Msg("keyDown", "mute", "mute-button", button));
+            Check(!mix.muted && mix.last == "I1" && mix.writes == 1, "mute button unmutes its configured channel");
+            checkDisplay(0, "icons/unmute", "unmute press immediately restores the speaker icon on both profile versions");
+            engine.Handle(Msg("keyUp", "mute", "mute-button", button));
+            time += 500;
+            engine.Tick();
+            Check(mix.writes == 1 && output.Count == 0, "mute button release and unchanged polling leave its state alone");
+            mix.muted = true;
+            engine.Tick();
+            checkDisplay(1, "icons/mute", "external mute updates the mute button icon");
+            mix.muted = false;
+            engine.Tick();
+            checkDisplay(0, "icons/unmute", "external unmute updates the mute button icon");
         }
         static void BurstTests(){
             var log=new List<string>();var queue=new DialBurst((msg,t,p)=>log.Add(Fields.Text(msg,"event")+":"+Fields.Text(msg,"context")+":"+t+":"+p));
@@ -238,7 +331,7 @@ namespace OpenDeckVoicemeeter {
             Event("dialRotate","gain","knob",dial.Replace("ticks\":3","ticks\":32767"));Check(m.gain==12,"encoder upper limit");Event("dialRotate","gain","knob",dial.Replace("ticks\":3","ticks\":-32768"));Check(m.gain==-60,"encoder lower limit");
             w=m.writes;foreach(string ignored in new[]{"dialUp","touchTap"})Event(ignored,"gain","knob",dial);foreach(string ticks in new[]{"0","1.5","32768","null"})Event("dialRotate","gain","knob",dial.Replace("ticks\":3","ticks\":"+ticks));Event("dialRotate","mute","knob",dial);Check(w==m.writes,"no writes on release, touch, bad ticks or non-gain rotation");
             m.gain=-8;Event("dialRotate","gain","knob","{\"controller\":\"Encoder\",\"ticks\":1,\"settings\":{\"channel\":\"strip:3\"}}");Check(m.last=="I3"&&Near(VolumeScale.ToPercent(m.gain),VolumeScale.ToPercent(-8)+1),"new input defaults to one percent per tick");w=m.writes;Event("dialRotate","gain","knob",dial.Replace("0.5","-1"));Event("dialRotate","gain","knob",dial.Replace("\"bus:2\"","\"bus:2\",\"channelEdition\":\"potato\""));m.online=false;Event("dialRotate","gain","knob",dial);Check(w==m.writes,"invalid step, edition mismatch or offline rotation never writes");
-            PercentTests();BindingTests();BurstTests();FeedbackTests(false);FeedbackTests(true);DeviceSwitchTests(false, true);DeviceSwitchTests(true, false);DialMuteTests();GainStateTests();
+            PercentTests();VolumeMuteTests();BoundVolumeMuteTests();TaskbarMuteTests();BindingTests();BurstTests();FeedbackTests(false);FeedbackTests(true);DeviceSwitchTests(false, true);DeviceSwitchTests(true, false);DialMuteTests();GainStateTests();MuteButtonStateTests();
             Console.WriteLine(count+" checks passed");return 0;
         }
     }

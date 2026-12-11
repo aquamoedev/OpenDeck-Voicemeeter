@@ -8,18 +8,21 @@ namespace OpenDeckVoicemeeter
     {
         private readonly IMixer mixer;
         private readonly ISystemVolume windows;
+        private readonly Action<bool> setChannelMute;
+        private float muteBaseline;
         private string edition, endpoint, outputDevice;
         private int bus = -1;
         private float lastPercent, sampledPercent;
         private bool haveBaseline, syncRoute;
         private const float PercentTolerance = 0.01f, DbTolerance = 0.05f;
 
-        public VolumeBinding(IMixer mixer, ISystemVolume windows)
+        public VolumeBinding(IMixer mixer, ISystemVolume windows, Action<bool> setChannelMute)
         {
             if (mixer == null) throw new ArgumentNullException("mixer");
             if (windows == null) throw new ArgumentNullException("windows");
             this.mixer = mixer;
             this.windows = windows;
+            this.setChannelMute = setChannelMute;
         }
 
         public string WindowsKey { get { return "windows:" + endpoint; } }
@@ -64,6 +67,7 @@ namespace OpenDeckVoicemeeter
                 outputDevice = device;
                 endpoint = id;
                 if (!haveBaseline) lastPercent = percent;
+                if (!haveBaseline || syncRoute) muteBaseline = percent;
                 haveBaseline = true;
                 sampledPercent = percent;
                 return percent;
@@ -81,19 +85,27 @@ namespace OpenDeckVoicemeeter
                 Offline();
                 throw new InvalidOperationException("默认设备已改变或音量设置失败");
             }
+            // ApplyGain handles mute for this gesture. Its readback must not undo a later manual mute.
+            muteBaseline = percent;
         }
 
         private void Synchronize()
         {
             float percent = ReadPercent();
-            if (!syncRoute && Math.Abs(percent - lastPercent) <= PercentTolerance) return;
+            bool leftOrReachedZero = (percent == 0f) != (lastPercent == 0f);
+            bool muteAtZero = percent == 0f && (syncRoute || muteBaseline > 0f);
+            bool unmuteOnRise = percent > muteBaseline && (muteBaseline == 0f || percent - muteBaseline > PercentTolerance);
+            if (!syncRoute && !leftOrReachedZero && !muteAtZero && !unmuteOnRise && Math.Abs(percent - lastPercent) <= PercentTolerance) return;
 
             float target = VolumeScale.ToDb(percent);
             float current = mixer.Gain(true, bus);
             if (Single.IsNaN(current) || Single.IsInfinity(current))
                 throw new InvalidOperationException("无效的总线增益");
-            lastPercent = percent;
-            if (Math.Abs(current - target) > DbTolerance) mixer.Gain(true, bus, target);
+            bool crossesFloor = (target == VolumeScale.MinDb) != (current == VolumeScale.MinDb);
+            if (crossesFloor || Math.Abs(current - target) > DbTolerance) mixer.Gain(true, bus, target);
+            if (muteAtZero) setChannelMute(true);
+            else if (unmuteOnRise) setChannelMute(false);
+            muteBaseline = lastPercent = percent;
             syncRoute = false;
         }
 

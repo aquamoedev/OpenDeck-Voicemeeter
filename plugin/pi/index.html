@@ -26,7 +26,7 @@
       <p id="dialStats" class="hint" role="status">旋钮统计：等待检测。</p>
       <div id="binding" class="binding" hidden>
         <label><input id="bindSystemVolume" type="checkbox" aria-describedby="bindingHint">绑定系统音量</label>
-        <p id="bindingHint" class="hint">仅在此动作可见时生效。首次勾选或动作重新显示时，总线会立即采用 Windows 默认播放设备的当前音量。绑定期间，调节同一总线的音量按键和旋钮会改动 Windows 主音量；不会改变静音状态或音频路由。</p>
+        <p id="bindingHint" class="hint">仅在此动作可见时生效。首次勾选或动作重新显示时，总线会立即采用 Windows 默认播放设备的当前音量。绑定期间，调节同一总线的音量按键和旋钮会改动 Windows 主音量；在 Windows 任务栏将音量调到零会静音此总线，调高音量会解除静音。</p>
         <p class="hint">如果 Windows 主音量和总线推子串联在同一播放路径，两者都会衰减音量；此时建议不绑定。更换总线输出设备或 Windows 默认播放设备后，联动会自动恢复，并用当前 Windows 主音量同步总线。</p>
       </div>
     </section>

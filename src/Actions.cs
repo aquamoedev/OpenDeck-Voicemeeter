@@ -52,13 +52,19 @@ namespace OpenDeckVoicemeeter {
                 var owner=keys.Values.FirstOrDefault(x=>x.visible && Route(x)==id && (Fields.Text(x.settings,"channelEdition")=="" || Fields.Text(x.settings,"channelEdition")==NormalEdition(vm.Edition)));
                 if(owner==null){if(Route(k)!=null)throw new InvalidOperationException("绑定动作必须可见");return null;}
                 if(windows==null)throw new InvalidOperationException("系统音量不可用");
-                b=new VolumeBinding(vm,windows);bindings.Add(id,b);b.Bind(c.index);
+                b = new VolumeBinding(vm, windows, muted => SetChannelMute(c, muted));
+                bindings.Add(id, b);
+                b.Bind(c.index);
             }
             return b;
         }
         static bool Percent(Key k){var u=Fields.Text(k.settings,"gainUnit");if(u=="percent")return true;if(u=="db")return false;if(u!="")throw new FormatException("未知音量单位");return !k.settings.ContainsKey("gainDb")&&!k.settings.ContainsKey("dialStepDb");}
         static float Number(Map s,string name,float fallback,float min,float max){float x;object value=Fields.Value(s,name)??fallback;if(!Single.TryParse(Convert.ToString(value,CultureInfo.InvariantCulture),NumberStyles.Float,CultureInfo.InvariantCulture,out x)||!(x>=min && x<=max))throw new FormatException(name+" 超出范围");return x;}
-        static string FormatGain(bool percent,float db){return percent?VolumeScale.ToPercent(db).ToString("0.#",CultureInfo.InvariantCulture)+"%"+(db>0.001f?" (+dB)":""):db.ToString("0.##",CultureInfo.InvariantCulture)+" dB";}
+        static string FormatGain(bool percent, float db) {
+            if (!percent) return db.ToString("0.##", CultureInfo.InvariantCulture) + " dB";
+            float level = VolumeScale.ToPercent(db);
+            return level > 0 && level < 0.05f ? "<0.1%" : level.ToString("0.#", CultureInfo.InvariantCulture) + "%";
+        }
         struct Channel { public bool bus; public int index; public string id; }
         static string NormalEdition(string s){s=(s??"").ToLowerInvariant();return s.Contains("potato")?"potato":s.Contains("banana")?"banana":s=="basic"||s=="standard"||s=="voicemeeter"?"basic":s;}
         Channel ParseChannel(Map settings,bool device){
@@ -96,14 +102,20 @@ namespace OpenDeckVoicemeeter {
         bool IsMuted(Channel c) {
             return Effective(MuteId(c), vm.Mute(c.bus, c.index) ? 1 : 0) >= 0.5f;
         }
-        void SetGainState(Key k, bool muted) {
+        void SetMuteState(Key k, bool muted) {
             if (k.muted == muted) return;
-            // OpenDeck saves the action definition with each instance. Update the first
-            // keypad image as well so saved instances with a single state show mute.
-            if (!k.encoder) emit(new { @event = "setImage", context = k.context,
-                payload = new { state = 0, image = muted ? "icons/mute.png" : null } });
+            // Update state 0 for OpenDeck profiles saved with a single keypad state.
+            if (!k.encoder) {
+                // OpenDeck's setImage handler resolves the DPI suffix and extension.
+                string image = muted ? "icons/mute" : k.action == "mute" ? "icons/unmute" : null;
+                emit(new { @event = "setImage", context = k.context, payload = new { state = 0, image } });
+            }
             emit(new { @event = "setState", context = k.context, payload = new { state = muted ? 1 : 0 } });
             k.muted = muted;
+        }
+        void ShowMute(Key k, Channel c, bool muted) {
+            SetMuteState(k, muted);
+            Title(k, Label(c, false) + (muted ? "\n已静音" : "\n未静音"));
         }
         void ShowGain(Key k, Channel c, float db, bool bound) {
             bool percent = Percent(k);
@@ -111,14 +123,13 @@ namespace OpenDeckVoicemeeter {
             // Keep the last mute indication if a valid gain arrives without a mute read.
             try {
                 muted = IsMuted(c);
-                SetGainState(k, muted);
+                SetMuteState(k, muted);
             } catch (InvalidOperationException) { }
             if (!k.encoder) {
                 Title(k, Label(c, false) + "\n" + FormatGain(percent, db) + (bound ? " · Win" : ""));
                 return;
             }
-            string value = percent && db > 0.001f ? "100%+" : FormatGain(percent, db);
-            Feedback(k, DialTitle(c, bound, muted), value);
+            Feedback(k, DialTitle(c, bound, muted), FormatGain(percent, db));
             k.feedbackWindows = bound;
         }
         static string Short(string s){var info=new StringInfo(s??"");return info.LengthInTextElements>10?info.SubstringByTextElements(0,9)+"…":info.String;}
@@ -126,7 +137,10 @@ namespace OpenDeckVoicemeeter {
             if(k.hold>now())return;
             bool dev=k.action=="device"; var c=ParseChannel(k.settings,dev); string status;
             if(dev){string name=vm.Device(c.bus,c.index);status=String.IsNullOrWhiteSpace(name)?"未分配":Short(name);}
-            else if(k.action=="mute")status=IsMuted(c)?"已静音":"未静音";
+            else if (k.action == "mute") {
+                ShowMute(k, c, IsMuted(c));
+                return;
+            }
             else {
                 var b = Bound(k, c);
                 float db = b == null ? Effective(GainId(c), vm.Gain(c.bus, c.index)) : VolumeScale.ToDb(Effective(b.WindowsKey, b.SampledPercent));
@@ -155,29 +169,49 @@ namespace OpenDeckVoicemeeter {
         }
         string GainId(Channel c){return vm.Edition+":gain:"+c.id;}
         string MuteId(Channel c){return vm.Edition+":mute:"+c.id;}
-        static float GainTarget(bool percent, float value, float? currentDb, float maxDb) {
-            if (currentDb.HasValue) value += percent ? VolumeScale.ToPercent(currentDb.Value) : currentDb.Value;
-            return percent ? VolumeScale.ToDb(value) : Math.Max(-60f, Math.Min(maxDb, value));
+        void WriteMute(Channel c, bool muted) {
+            vm.Mute(c.bus, c.index, muted);
+            Remember(MuteId(c), muted ? 1 : 0);
+        }
+        void SetChannelMute(Channel c, bool muted) {
+            if (IsMuted(c) != muted) WriteMute(c, muted);
         }
         void ApplyGain(Key k, Channel c, bool relative, float value) {
             bool percent = Percent(k);
             var binding = Bound(k, c);
-            string id = GainId(c);
-            float target;
-            if (binding != null) {
+            string key = GainId(c);
+            float current, currentPercent;
+            if (binding == null) {
+                current = VolumeScale.ClampDb(Effective(key, vm.Gain(c.bus, c.index)));
+                currentPercent = VolumeScale.ToPercent(current);
+            } else {
                 float sampled = binding.ReadPercent();
-                string key = binding.WindowsKey;
-                float? db = relative ? VolumeScale.ToDb(Effective(key, sampled)) : (float?)null;
-                target = GainTarget(percent, value, db, 0f);
-                float systemPercent = VolumeScale.ToPercent(target);
+                key = binding.WindowsKey;
+                currentPercent = Effective(key, sampled);
+                current = VolumeScale.ToDb(currentPercent);
+            }
+
+            float currentLevel = percent ? currentPercent : current;
+            float level = relative ? currentLevel + value : value;
+            float target;
+            if (percent && relative && binding == null) target = VolumeScale.StepDb(current, value);
+            else target = percent ? VolumeScale.ToDb(level) : VolumeScale.ClampDb(level);
+            if (binding == null) {
+                vm.Gain(c.bus, c.index, target);
+                Remember(key, target, GainSettleMs);
+            } else {
+                float systemPercent = percent ? VolumeScale.ClampPercent(level) : VolumeScale.ToPercent(target);
                 binding.SetPercent(systemPercent);
                 Remember(key, systemPercent, GainSettleMs);
-                pending.Remove(id);
-            } else {
-                float? db = relative ? Effective(id, vm.Gain(c.bus, c.index)) : (float?)null;
-                target = GainTarget(percent, value, db, 12f);
-                vm.Gain(c.bus, c.index, target);
-                Remember(id, target, GainSettleMs);
+                pending.Remove(GainId(c));
+            }
+
+            // Apply mute only after this gesture's gain write succeeds. Lowering a
+            // manually muted channel above the floor keeps it muted.
+            if (target == VolumeScale.MinDb) {
+                SetChannelMute(c, true);
+            } else if (level > currentLevel && target > current) {
+                SetChannelMute(c, false);
             }
             ShowGain(k, c, target, binding != null);
         }
@@ -190,12 +224,11 @@ namespace OpenDeckVoicemeeter {
             vm.Refresh();bool dev=k.action=="device";var c=ParseChannel(k.settings,dev);
             if (k.action == "mute" || k.encoder) {
                 bool muted = !IsMuted(c);
-                vm.Mute(c.bus, c.index, muted);
-                Remember(MuteId(c), muted ? 1 : 0);
+                WriteMute(c, muted);
                 if (k.encoder) {
-                    SetGainState(k, muted);
+                    SetMuteState(k, muted);
                     Feedback(k, DialTitle(c, k.feedbackWindows, muted), k.feedbackValue ?? "");
-                } else Title(k, Label(c, false) + (muted ? "\n已静音" : "\n未静音"));
+                } else ShowMute(k, c, muted);
             } else if(k.action=="gain"){
                 bool pct=Percent(k);string mode=Fields.Text(k.settings,"gainMode","step");bool rel=mode=="step";
                 if(!rel && mode!="set")throw new FormatException("未知增益模式");

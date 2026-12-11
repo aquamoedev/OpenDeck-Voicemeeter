@@ -1,16 +1,25 @@
 using System;
 
 namespace OpenDeckVoicemeeter {
-    // Linear amplitude between the VM fader floor and unity. Unlike a clamped log(p),
-    // this is invertible even in the bottom 0.1%, so a fine dial can leave zero.
     internal static class VolumeScale {
+        public const float MinDb = -60f;
+        public const float MaxDb = 12f;
+        private const float Range = MaxDb - MinDb;
+
         public static float ToDb(float percent) {
-            double p=Math.Max(0,Math.Min(100,percent));
-            return (float)(20*Math.Log10(0.001 + 0.999*p/100));
+            return (float)(MinDb + Range * (ClampPercent(percent) / 100.0));
+        }
+        public static float StepDb(float db, float points) {
+            return ClampDb((float)(db + Range * (points / 100.0)));
+        }
+        public static float ClampPercent(float percent) {
+            return Math.Max(0f, Math.Min(100f, percent));
         }
         public static float ToPercent(float db) {
-            if(db<=-60)return 0; if(db>=0)return 100;
-            return (float)((Math.Pow(10,db/20.0)-0.001)*100/0.999);
+            return (float)((ClampDb(db) - (double)MinDb) * 100.0 / Range);
+        }
+        public static float ClampDb(float db) {
+            return Math.Max(MinDb, Math.Min(MaxDb, db));
         }
     }
 }
